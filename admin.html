@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
+<title>Окна · Заявки (панель мастера)</title>
+<style>
+:root{--ac:#0a5cff;--bg:#f2f4f8;--card:#fff;--tx:#1c1e21;--mut:#68707a;--br:#e3e7ee;--ok:#1a7a3a;--warn:#8a6200;--err:#b02a2a}
+*{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{margin:0;padding:0}
+body{font-family:-apple-system,'SF Pro Text',system-ui,'Segoe UI',Roboto,sans-serif;background:var(--bg);color:var(--tx);font-size:16px;line-height:1.4}
+.topbar{position:sticky;top:0;z-index:10;background:var(--ac);color:#fff;padding:14px 16px 12px;padding-top:calc(14px + env(safe-area-inset-top))}
+.topbar h1{margin:0;font-size:19px;font-weight:700}
+.topbar .sub{font-size:12px;opacity:.85;margin-top:2px}
+.tabs{position:sticky;top:calc(env(safe-area-inset-top) + 50px);z-index:10;display:flex;background:#fff;border-bottom:1px solid var(--br);overflow-x:auto}
+.tabs button{flex:1;border:0;background:none;padding:10px 12px;font-size:12px;color:var(--mut);border-bottom:2px solid transparent;font-family:inherit;cursor:pointer;white-space:nowrap}
+.tabs button.active{color:var(--ac);border-bottom-color:var(--ac);font-weight:600}
+.tabs button .dot{display:inline-block;min-width:18px;padding:1px 5px;border-radius:99px;background:var(--err);color:#fff;font-size:10px;font-weight:700;margin-left:4px}
+main{padding:14px 14px 40px;max-width:640px;margin:0 auto}
+.card{background:var(--card);border:1px solid var(--br);border-radius:14px;padding:14px;margin-bottom:12px}
+.card h3{margin:0 0 8px;font-size:16px;display:flex;justify-content:space-between;align-items:center}
+.chip{display:inline-block;padding:3px 10px;border-radius:99px;font-size:12px;font-weight:600}
+.chip.new{background:#e7f0ff;color:#0a4bd0}
+.chip.work{background:#fff4d6;color:var(--warn)}
+.chip.done{background:#e2f4e6;color:var(--ok)}
+.rw{font-size:14px;margin:3px 0}
+.rw .lbl{color:var(--mut)}
+.rw a{color:var(--ac);text-decoration:none;font-weight:600}
+.itable{width:100%;border-collapse:collapse;font-size:13.5px;margin:8px 0}
+.itable td{padding:4px 0;border-bottom:1px solid var(--br);vertical-align:top}
+.itable td:last-child{text-align:right;white-space:nowrap;font-weight:600}
+.itable tr.total td{border-bottom:0;font-size:15px;font-weight:700;padding-top:8px}
+.btnrow{display:flex;gap:8px;flex-wrap:wrap;margin-top:10px}
+.btn{border:0;border-radius:10px;padding:9px 14px;font-size:13px;font-weight:600;font-family:inherit;cursor:pointer}
+.btn.sec{background:#eaf0ff;color:var(--ac)}
+.btn.ok{background:#e2f4e6;color:var(--ok)}
+.btn.danger{background:#f6e2e2;color:var(--err)}
+.btn.flex{flex:1;min-width:100px}
+.empty{text-align:center;color:var(--mut);padding:50px 10px}
+.setup{background:#fff8e6;border:1px solid #f0dfa8;border-radius:14px;padding:14px;margin-bottom:12px;font-size:14px}
+.setup ol{margin:8px 0 0;padding-left:20px}
+.setup code{background:#fff;border:1px solid var(--br);border-radius:6px;padding:1px 5px;font-size:12.5px}
+.mut{color:var(--mut);font-size:12.5px}
+</style>
+</head>
+<body>
+<div class="topbar"><h1>Панель заявок</h1><div class="sub" id="sub">Загрузка…</div></div>
+<div class="tabs" id="tabs">
+  <button class="active" data-f="new" onclick="setF('new')">Новые</button>
+  <button data-f="work" onclick="setF('work')">В работе</button>
+  <button data-f="done" onclick="setF('done')">Готово</button>
+  <button data-f="all" onclick="setF('all')">Все</button>
+</div>
+<main id="main"></main>
+<div id="toast" style="position:fixed;left:50%;transform:translateX(-50%);bottom:30px;background:#1c1e21;color:#fff;padding:10px 18px;border-radius:99px;font-size:14px;opacity:0;pointer-events:none;transition:opacity .3s;z-index:50"></div>
+
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.2/firebase-database-compat.js"></script>
+<script>
+/* ====== ТОТ ЖЕ КОНФИГ Firebase, что и в index.html ====== */
+const FB_CONFIG={apiKey:"",authDomain:"",databaseURL:"",projectId:""};
+
+let DATA={},FILTER='new';
+let db=null;
+if(FB_CONFIG.databaseURL){try{firebase.initializeApp(FB_CONFIG);db=firebase.database();}catch(e){console.warn(e)}}
+
+function fmt(n){return new Intl.NumberFormat('ru-RU').format(Math.round(n))}
+function esc(s){return String(s||'').replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;')}
+function toast(t){const e=document.getElementById('toast');e.textContent=t;e.classList.add('on');setTimeout(()=>e.classList.remove('on'),1800)}
+function dt(iso){const d=new Date(iso);return d.toLocaleDateString('ru-RU')+' '+d.toLocaleTimeString('ru-RU',{hour:'2-digit',minute:'2-digit'})}
+function setF(f){FILTER=f;document.querySelectorAll('#tabs button').forEach(b=>b.classList.toggle('active',b.dataset.f===f));render()}
+
+function listen(){
+ if(!db){render();return}
+ db.ref('requests').on('value',s=>{DATA=s.val()||{};render()},e=>{console.error(e);document.getElementById('sub').textContent='Ошибка подключения к базе';render()});
+}
+function setStatus(id,st){if(db)db.ref('requests/'+id+'/status').set(st).then(()=>toast('Обновлено'));else{DATA[id].status=st;render()}}
+function delReq(id){if(!confirm('Удалить заявку безвозвратно?'))return;if(db)db.ref('requests/'+id).remove().then(()=>toast('Удалена'));else{delete DATA[id];render()}}
+
+function render(){
+ const m=document.getElementById('main');
+ const all=Object.entries(DATA).map(([k,v])=>({key:k,...v})).sort((a,b)=>(b.date||'').localeCompare(a.date||''));
+ const cntNew=all.filter(r=>r.status==='new').length;
+ document.getElementById('sub').textContent=all.length?('всего заявок: '+all.length+(cntNew?' · новых: '+cntNew:'')):'заявок пока нет';
+ if(!db && !Object.keys(DATA).length){
+   m.innerHTML='<div class="setup"><b>Подключите базу данных</b><ol>'
+   +'<li>Откройте <a href="https://console.firebase.google.com" target="_blank">console.firebase.google.com</a> → «Создать проект».</li>'
+   +'<li>Слева: Build → Realtime Database → «Создать базу» → режим «тестовая» (или открытые правила).</li>'
+   +'<li>Настройки проекта → «Ваши приложения» → веб-приложение → скопируйте конфиг.</li>'
+   +'<li>Вставьте значения в <code>FB_CONFIG</code> в начале этого файла и в файле <code>index.html</code> (клиентский сайт).</li>'
+   +'<li>Загрузите оба файла на GitHub Pages.</li></ol>'
+   +'<p class="mut" style="margin-top:10px">Пока база не подключена, заявки с клиентского сайта не дойдут до этой панели.</p></div>';
+   return;
+ }
+ let list=FILTER==='all'?all:all.filter(r=>r.status===FILTER);
+ let h='';
+ if(!list.length)h='<div class="empty">'+(FILTER==='new'?'Новых заявок нет':'Здесь пока пусто')+'</div>';
+ list.forEach(r=>{
+   const st=r.status||'new';
+   const cls=st==='new'?'new':st==='work'?'work':'done';
+   const stl=st==='new'?'Новая':st==='work'?'В работе':'Готово';
+   h+='<div class="card">';
+   h+='<h3><span>'+esc(r.id||'Заявка')+'</span><span class="chip '+cls+'">'+stl+'</span></h3>';
+   h+='<div class="rw"><span class="lbl">Получена:</span> '+dt(r.date)+'</div>';
+   h+='<div class="rw"><span class="lbl">Имя:</span> '+esc(r.name||'—')+'</div>';
+   if(r.phone)h+='<div class="rw"><span class="lbl">Телефон:</span> <a href="tel:'+esc(r.phone.replace(/[^+\\d]/g,''))+'">'+esc(r.phone)+'</a></div>';
+   if(r.addr)h+='<div class="rw"><span class="lbl">Адрес:</span> '+esc(r.addr)+'</div>';
+   if(r.comment)h+='<div class="rw"><span class="lbl">Комментарий:</span> '+esc(r.comment)+'</div>';
+   if(r.items&&r.items.length){
+     h+='<table class="itable">';
+     r.items.forEach(i=>{h+='<tr><td>'+esc(i.n)+(i.qty>1?' × '+i.qty:'')+'</td><td>'+fmt((+i.p||0)*(+i.qty||0))+' ₽</td></tr>'});
+     h+='<tr class="total"><td>Итого</td><td>'+fmt(r.total||r.items.reduce((s,i)=>s+(+i.p||0)*(+i.qty||0),0))+' ₽</td></tr>';
+     h+='</table>';
+   }
+   h+='<div class="btnrow">';
+   if(st==='new')h+='<button class="btn sec flex" onclick="setStatus(\''+r.key+'\',\'work\')">Принять в работу</button>';
+   if(st==='work')h+='<button class="btn ok flex" onclick="setStatus(\''+r.key+'\',\'done\')">Выполнено</button>';
+   if(st!=='new')h+='<button class="btn sec flex" onclick="setStatus(\''+r.key+'\',\'new\')">Вернуть в новые</button>';
+   h+='<button class="btn danger flex" onclick="delReq(\''+r.key+'\')">Удалить</button>';
+   h+='</div></div>';
+ });
+ m.innerHTML=h;
+}
+listen();
+</script>
+</body>
+</html>
